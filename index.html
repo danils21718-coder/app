@@ -7593,15 +7593,35 @@ function soberInsightFor(addiction, days, lang) {
     return SOBER_INSIGHT[lang] || SOBER_INSIGHT.en;
 }
 // ── HEALING ROTATOR: alternates motivation and recovery facts ────────────────
+const HEAL_AHEAD = { ru: "Впереди · через {n} дн.", en: "Ahead · in {n} d", es: "Por delante · en {n} d", pt: "Pela frente · em {n} d", de: "Als Nächstes · in {n} T.", fr: "À venir · dans {n} j", hi: "आगे · {n} दिन में", ar: "قادم · بعد {n} يوم", kk: "Алда · {n} күннен кейін", zh: "即将到来 · {n} 天后" };
 function HealingRotator({ lang, addiction, days, fallback }) {
     const motiv = motivFor(lang);
     const facts = recoveryFactsFor(addiction, days, lang);
     // Мотивационные цитаты убраны по решению автора: очевидные вещи,
     // у зависимого вызывают обесценивание. Показываем только факты восстановления.
-    const seq = facts.map(f => ({ kind: "f", text: f }));
+    // По кругу — ВСЕ уже пройденные этапы (свежие первыми), а сразу за текущим —
+    // следующий этап «впереди · через N дней». Раньше показывался только текущий этап,
+    // и у тех, кто давно в трезвости, крутились одни и те же 2–3 надписи.
+    const seq = [];
+    const seen = {};
+    const push = (text, ahead) => { if (text && !seen[text]) { seen[text] = 1; seq.push({ kind: "f", text, ahead }); } };
+    const passed = [], nexts = [];
+    if (facts.length && days >= 1) {
+        const ids = (Array.isArray(addiction) ? addiction : [addiction]).filter(Boolean);
+        (ids.length ? ids : ["custom"]).forEach(id => {
+            const list = recoveryList(id, lang).slice().sort((a, b) => a[0] - b[0]);
+            list.forEach(st => { if (days >= st[0]) passed.push(st); });
+            const nx = list.find(st => st[0] > days);
+            if (nx) nexts.push(nx);
+        });
+        passed.sort((a, b) => b[0] - a[0]);
+    }
+    if (passed.length) push(passed[0][1]);
+    nexts.forEach(st => push(st[1], st[0] - days));
     const insight = soberInsightFor(addiction, days, lang);
-    if (insight)
-        seq.push({ kind: "f", text: insight });
+    if (insight) push(insight);
+    passed.slice(1).forEach(st => push(st[1]));
+    if (!seq.length) facts.forEach(f => push(f));
     const [i, setI] = useState(0);
     useEffect(() => {
         const id = setInterval(() => setI(v => (v + 1) % seq.length), 8000);
@@ -7609,12 +7629,12 @@ function HealingRotator({ lang, addiction, days, fallback }) {
     }, [seq.length]);
     if (!seq.length)
         return null;
-    const cur = seq[i] || { kind: "f", text: "" };
+    const cur = seq[i % seq.length] || { kind: "f", text: "" };
     const label = lang === "hi" ? "तुम्हारी रिकवरी" : lang === "de" ? "Deine Genesung" : lang === "fr" ? "Ton rétablissement" : lang === "ar" ? "تعافيك" : lang === "en" ? "Your recovery" : lang === "es" ? "Tu recuperación" : lang === "pt" ? "Sua recuperação" : lang === "kk" ? "Сенің қалпына келуің" : lang === "zh" ? "你的恢复" : "Твоё восстановление";
     return (React.createElement("div", { style: { margin: "22px 8px", minHeight: 100, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" } },
         cur.kind === "f" && (React.createElement("div", { style: { fontSize: 10.5, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", color: C.amber, marginBottom: 9 } },
-            "\uD83E\uDDE0 ",
-            label)),
+            cur.ahead ? "\uD83D\uDD2D " : "\uD83E\uDDE0 ",
+            cur.ahead ? pickI18N(HEAL_AHEAD, lang).replace("{n}", cur.ahead) : label)),
         React.createElement("div", { style: { textAlign: "center", fontSize: cur.kind === "f" ? 15.5 : 21, fontWeight: cur.kind === "f" ? 600 : 700, color: cur.kind === "f" ? C.textSoft : C.text, lineHeight: 1.45 } }, cur.text || fallback)));
 }
 // ── ШКАЛА РИСКА СРЫВА ────────────────────────────────────────────────────────
