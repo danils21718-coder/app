@@ -5708,6 +5708,12 @@ const TSK = {
     hi: { title: "काउंटर की शैली", std: "मानक", wk: "सप्ताह", dn: "दिन", days: "दिन", tag: "आज़ादी तुमसे शुरू होती है", n: { ring: "अंगूठी", board: "बोर्ड", silk: "रेशम", pulse: "नब्ज़", tablo: "स्कोरबोर्ड", horizon: "क्षितिज", edit: "पत्रिका", mono: "मोनोलिथ", seal: "मुहर", wood: "लकड़ी", knit: "कंबल", light: "प्रकाशस्तंभ", aura: "आभा" } },
 };
 const TSK_IDS = ["ring", "board", "silk", "pulse", "tablo", "horizon", "edit", "mono", "seal", "wood", "knit", "light", "aura"];
+// «Каждый день новый»: в 00:00 по времени телефона — следующий стиль по кругу,
+// кружок справа на карточке листает стили вручную (тоже по кругу).
+const TSK_ROT = ["auto", ...TSK_IDS];
+const TSK_DAILY = { ru: "Каждый день новый", en: "New every day", es: "Uno nuevo cada día", pt: "Um novo a cada dia", kk: "Күн сайын жаңа", zh: "每天换一个", ar: "جديد كل يوم", fr: "Nouveau chaque jour", de: "Jeden Tag neu", hi: "हर दिन नया" };
+function tskDayKey() { const d = new Date(); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
+function tskLabel(lang, id) { const k = pickI18N(TSK, lang); return id === "daily" ? pickI18N(TSK_DAILY, lang) : id === "auto" ? k.std : (k.n[id] || ""); }
 // семисегментная цифра для «Табло»
 const SEG7 = { 0: "abcdef", 1: "bc", 2: "abged", 3: "abgcd", 4: "fgbc", 5: "afgcd", 6: "afgedc", 7: "abc", 8: "abcdefg", 9: "abcdfg" };
 function Seg7({ ch, w, col }) {
@@ -5868,18 +5874,18 @@ function TrackerSkin({ skin, d, h, mi, se, startMs, lang, hide, mini }) {
         since && E("div", { style: { fontSize: 13, color: C.muted, marginTop: 10 } }, since));
 }
 // окно выбора вида счётчика
-function TrackerSkinPicker({ lang, value, onPick, onClose, startMs }) {
+function TrackerSkinPicker({ lang, value, onPick, onClose, startMs, todaySkin }) {
     const k = pickI18N(TSK, lang);
     const s = Math.floor((Date.now() - startMs) / 1000), d = Math.max(0, Math.floor(s / 86400));
     const cell = (id) => React.createElement("button", { key: id, onClick: () => onPick(id), style: { background: "none", border: `2px solid ${value === id ? C.amber : "transparent"}`, borderRadius: 18, padding: 4, cursor: "pointer", textAlign: "center" } },
         React.createElement("div", { style: { height: 230, width: "100%", overflow: "hidden", borderRadius: 14, pointerEvents: "none", position: "relative" } },
             React.createElement("div", { style: { position: "absolute", top: 0, left: 0, width: 358, transform: "scale(0.44)", transformOrigin: "top left" } },
-                id === "auto" ? React.createElement(RingCounter, { startMs, lang, hideDate: false }) : React.createElement(TrackerSkin, { skin: id, d, h: 12, mi: 8, se: 34, startMs, lang }))),
-        React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: value === id ? C.amber : C.text, marginTop: 6 } }, id === "auto" ? k.std : k.n[id]));
+                ((id === "daily" ? (todaySkin || "auto") : id) === "auto") ? React.createElement(RingCounter, { startMs, lang, hideDate: false }) : React.createElement(TrackerSkin, { skin: id === "daily" ? todaySkin : id, d, h: 12, mi: 8, se: 34, startMs, lang }))),
+        React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: value === id ? C.amber : C.text, marginTop: 6 } }, tskLabel(lang, id)));
     return React.createElement("div", { onClick: onClose, style: { position: "fixed", inset: 0, zIndex: 9000, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "flex-end" } },
         React.createElement("div", { onClick: (e) => e.stopPropagation(), style: { width: "100%", maxHeight: "86vh", overflowY: "auto", background: C.bg || C.card, borderRadius: "22px 22px 0 0", padding: "18px 14px 28px" } },
             React.createElement("div", { style: { fontSize: 18, fontWeight: 800, color: C.text, textAlign: "center", marginBottom: 14 } }, k.title),
-            React.createElement("div", { style: { display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 8 } }, ["auto", ...TSK_IDS].map(cell))));
+            React.createElement("div", { style: { display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 8 } }, ["daily", "auto", ...TSK_IDS].map(cell))));
 }
 function RingCounter({ startMs, lang, hideDate, skin }) {
     const t = tr(lang);
@@ -7684,7 +7690,19 @@ function RiskScale({ lang, risk, onHide }) {
                     React.createElement("div", { style: { height: "100%", width: `${Math.round(p.risk * 100)}%`, background: p.risk >= 0.6 ? C.danger : p.risk >= 0.3 ? "#E8B33A" : C.success } }))))),
             React.createElement("div", { style: { fontSize: 11.5, color: C.muted, lineHeight: 1.5, marginTop: 9 } }, t.riskHint)))));
 }
-function HomeTab({ planInfo, lang, aiDiaryLocked, addiction, name, birthDate, startMs, setStartMs, streak, onNotif, showNotif, onSuccess, onPlanDay, onGo, showRisk, setShowRisk, riskData, onAiTopic, onAskLecture, trackerOnly, setTrackerOnly, trackerSkin }) {
+// Почти невидимый кружок справа на карточке счётчика: нажал — вспыхнул белым,
+// стиль сменился на следующий. Зона нажатия 44×44, сам кружок 18px.
+function SkinDot({ lang, onTap }) {
+    const [on, setOn] = useState(false);
+    const tap = () => { setOn(true); onTap(); setTimeout(() => setOn(false), 380); };
+    return React.createElement("button", { onClick: tap, "aria-label": pickI18N(TSK, lang).title, style: { position: "absolute", right: 2, top: "50%", transform: "translateY(-50%)", width: 44, height: 44, padding: 0, background: "none", border: "none", cursor: "pointer", zIndex: 4, display: "flex", alignItems: "center", justifyContent: "center", WebkitTapHighlightColor: "transparent", touchAction: "manipulation" } },
+        React.createElement("span", { style: { display: "block", borderRadius: "50%", transition: "all 0.18s ease", width: on ? 24 : 18, height: on ? 24 : 18,
+                // серый полупрозрачный — заметен и на тёмных, и на светлых стилях
+                background: on ? "#FFFFFF" : "rgba(128,128,128,0.10)",
+                border: on ? "1.5px solid #FFFFFF" : "1.5px solid rgba(128,128,128,0.45)",
+                boxShadow: on ? "0 0 14px 6px rgba(255,255,255,0.75), 0 0 40px 14px rgba(255,255,255,0.25)" : "none" } }));
+}
+function HomeTab({ planInfo, lang, aiDiaryLocked, addiction, name, birthDate, startMs, setStartMs, streak, onNotif, showNotif, onSuccess, onPlanDay, onGo, showRisk, setShowRisk, riskData, onAiTopic, onAskLecture, trackerOnly, setTrackerOnly, trackerSkin, onNextSkin }) {
     const HOURS_TX = HOURS_I18N[lang] || HOURS_I18N.en;
     const t = tr(lang);
     const [showReset, setShowReset] = useState(false);
@@ -7747,7 +7765,7 @@ function HomeTab({ planInfo, lang, aiDiaryLocked, addiction, name, birthDate, st
                 React.createElement("div", { style: { fontSize: 15, fontWeight: 800, color: C.amber } },
                     "\uD83C\uDFC6 ",
                     milestoneText))),
-            React.createElement("div", { "data-tour": "counter" }, React.createElement(RingCounter, { startMs: startMs, lang: lang, hideDate: hideDate, skin: trackerSkin })),
+            React.createElement("div", { "data-tour": "counter", style: { position: "relative" } }, React.createElement(RingCounter, { startMs: startMs, lang: lang, hideDate: hideDate, skin: trackerSkin }), onNextSkin && React.createElement(SkinDot, { lang: lang, onTap: onNextSkin })),
             showRisk && riskData && React.createElement("div", { "data-tour": "risk" }, React.createElement(RiskScale, { lang: lang, risk: computeRisk({ ...riskData, days: daysElapsed }), onHide: setShowRisk ? () => setShowRisk(false) : null })),
             React.createElement(HealingRotator, { lang: lang, addiction: addiction, days: daysElapsed, fallback: t.bodyHealing }),
             React.createElement("div", { style: { display: "flex", gap: 11, marginBottom: 22 } },
@@ -14552,7 +14570,30 @@ function App() {
     const [adsPersonalized, setAdsPersonalized] = useSaved("adsPersonalized", false);
     const [showPrivacy, setShowPrivacy] = useState(false);
     const [trackerOnly, setTrackerOnly] = useSaved("trackerOnly", false);
-    const [trackerSkin, setTrackerSkin] = useSaved("trackerSkin", "auto");
+    const [trackerSkin, setTrackerSkin] = useSaved("trackerSkin", "daily");
+    const [skinRot, setSkinRot] = useSaved("skinRot", null); // { day: "2026-11-28", i: индекс в TSK_ROT }
+    const [skinDailyMig, setSkinDailyMig] = useSaved("skinDailyMig", false);
+    // один раз: у кого стоял «Стандартный» по умолчанию — включаем «Каждый день новый»
+    useEffect(() => { if (!skinDailyMig) { if (trackerSkin === "auto") setTrackerSkin("daily"); setSkinDailyMig(true); } }, []);
+    // в 00:00 — следующий стиль (проверка при запуске и раз в 30 секунд, если приложение открыто)
+    useEffect(() => {
+        if (trackerSkin !== "daily") return;
+        const tick = () => setSkinRot(r => {
+            const day = tskDayKey();
+            if (r && r.day === day) return r;
+            return { day, i: r ? (r.i + 1) % TSK_ROT.length : 0 };
+        });
+        tick();
+        const id = setInterval(tick, 30000);
+        return () => clearInterval(id);
+    }, [trackerSkin]);
+    const effSkin = trackerSkin === "daily" ? TSK_ROT[((skinRot && skinRot.i) || 0) % TSK_ROT.length] : trackerSkin;
+    // кружок на карточке: следующий стиль. В режиме «каждый день» — до полуночи,
+    // если стиль выбран вручную — переключает выбранный.
+    const nextSkin = () => {
+        if (trackerSkin === "daily") setSkinRot(r => ({ day: tskDayKey(), i: (((r && r.i) || 0) + 1) % TSK_ROT.length }));
+        else setTrackerSkin(TSK_ROT[(TSK_ROT.indexOf(trackerSkin) + 1) % TSK_ROT.length]);
+    };
     const [showSkinPick, setShowSkinPick] = useState(false);
     const [notifOn, setNotifOn] = useSaved("notifOn", true);
     const [weeklyFree, setWeeklyFree] = useSaved("weeklyFreeUsed", 0);
@@ -14962,7 +15003,7 @@ function App() {
             } if (id === "ai_plan") {
                 setShowDayPlan(true);
                 return;
-            } setMentorTopic(id); setTab("mentor"); }, trackerOnly: trackerOnly || !progOn, setTrackerOnly: progOn ? setTrackerOnly : null, trackerSkin: trackerSkin, showRisk: showRisk, setShowRisk: setShowRisk, onAskLecture: (q) => { setMentorPrefill(q); setMentorTopic(null); setTab("mentor"); }, riskData: { lastCheckin, diaryEntries, mentorMsgs, dailyData: (taskAnswers || {}).daily, preventData: (taskAnswers || {}).prevent, taskAnswers } }),
+            } setMentorTopic(id); setTab("mentor"); }, trackerOnly: trackerOnly || !progOn, setTrackerOnly: progOn ? setTrackerOnly : null, trackerSkin: effSkin, onNextSkin: otIsIOS() ? null : nextSkin, showRisk: showRisk, setShowRisk: setShowRisk, onAskLecture: (q) => { setMentorPrefill(q); setMentorTopic(null); setTab("mentor"); }, riskData: { lastCheckin, diaryEntries, mentorMsgs, dailyData: (taskAnswers || {}).daily, preventData: (taskAnswers || {}).prevent, taskAnswers } }),
         tab === "diary" && !progOn && React.createElement(ProgSoon, { lang: lang }),
         tab === "diary" && progOn && React.createElement(DiaryTab, { lang: lang, entries: diaryEntries, setEntries: setDiaryEntries, openNew: diaryOpenNew, clearOpenNew: () => setDiaryOpenNew(false), onAskMentor: (topic) => { setMentorTopic(topic); setTab("mentor"); } }),
         tab === "groups" && !progOn && !sosOpen && React.createElement(ProgSoon, { lang: lang }),
@@ -15022,7 +15063,7 @@ function App() {
                 !otIsIOS() && React.createElement("button", { onClick: () => setShowSkinPick(true), style: stRow },
                     React.createElement("span", { style: { fontSize: 19 } }, "\uD83D\uDD22"),
                     React.createElement("span", { style: { flex: 1 } }, pickI18N(TSK, lang).title),
-                    React.createElement("span", { style: { color: C.muted, fontSize: 13 } }, trackerSkin === "auto" ? pickI18N(TSK, lang).std : (pickI18N(TSK, lang).n[trackerSkin] || "")),
+                    React.createElement("span", { style: { color: C.muted, fontSize: 13 } }, tskLabel(lang, trackerSkin)),
                     React.createElement("span", { style: { color: C.muted, fontSize: 17 } }, "\u203A")),
                 React.createElement("button", { onClick: () => { setShowSettings(false); setSubFromMenu(true); setScreen("adWarning"); }, style: { width: "100%", textAlign: "left", display: "flex", alignItems: "center", gap: 12, padding: "14px 14px", marginBottom: 9, borderRadius: 14, background: C.amberSoft, border: `1px solid ${C.amber}55`, color: C.text, fontSize: 15, fontWeight: 600, cursor: "pointer" } },
                     React.createElement("span", { style: { fontSize: 19 } }, "\u2B50"),
@@ -15386,7 +15427,7 @@ function App() {
                     "\uD83C\uDD98 ",
                     t.trustNotify)) : null,
                 React.createElement("button", { onClick: () => setShowTrusted(false), style: { ...S.btn, width: "100%" } }, t.pfSave)))),
-        showSkinPick && React.createElement(TrackerSkinPicker, { lang: lang, value: trackerSkin, startMs: startMs, onPick: (id) => { setTrackerSkin(id); setShowSkinPick(false); setShowSettings(false); setTab("home"); }, onClose: () => setShowSkinPick(false) }),
+        showSkinPick && React.createElement(TrackerSkinPicker, { lang: lang, value: trackerSkin, todaySkin: effSkin, startMs: startMs, onPick: (id) => { setTrackerSkin(id); setShowSkinPick(false); setShowSettings(false); setTab("home"); }, onClose: () => setShowSkinPick(false) }),
         showProfile && (React.createElement(ProfileScreen, { lang: lang, initial: { avatar, name, gender, birthDate, addiction, startMs, why: myWhy, emergency }, onClose: () => setShowProfile(false), onSave: (p) => { setAvatar(p.avatar); setName(p.name); setGender(p.gender); setMyWhy(p.why); setEmergency(p.emergency); setShowProfile(false); } })),
         pinSetup && (React.createElement(PinLock, { lang: lang, mode: "set", onDone: (code) => { setPin(code); setPinSetup(false); if (window.__OT_BIO_PENDING) { window.__OT_BIO_PENDING = false; setBioOn(true); } }, onCancel: () => setPinSetup(false) })),
         locked && (React.createElement(PinLock, { lang: lang, mode: "enter", expected: pin, onDone: () => setLocked(false), bioOn: bioOn, onBio: async () => {
